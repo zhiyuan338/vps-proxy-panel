@@ -19,6 +19,7 @@ import (
 	"vpsp/internal/app"
 	"vpsp/internal/cert"
 	"vpsp/internal/core"
+	"vpsp/internal/update"
 	"vpsp/internal/web"
 	webui "vpsp/web"
 )
@@ -37,6 +38,7 @@ func usage() {
   vpsp info             显示面板地址、订阅地址和端口
   vpsp passwd           重设管理员密码
   vpsp ports            列出需要放行的端口（给安装脚本用）
+  vpsp update [--check] 更新到最新版本（--check 只检查）
   vpsp version          显示版本
 
 通用参数：--data <目录>（默认 %s）
@@ -63,6 +65,8 @@ func main() {
 		err = cmdPorts(args)
 	case "demo":
 		err = cmdDemo(args)
+	case "update":
+		err = cmdUpdate(args)
 	case "version", "-v", "--version":
 		fmt.Println(version)
 	case "help", "-h", "--help":
@@ -116,6 +120,19 @@ func cmdRun(args []string) error {
 		log.Printf("panel listening on %s", addr)
 	}
 	srv := web.New(a, webui.FS(), version)
+	srv.Updater = &update.Manager{
+		Current: version,
+		Loc:     a.Loc(),
+		Auto:    a.AutoUpdate,
+		Applied: func(from, to string) { a.Store.Audit("update", from+" → "+to, "") },
+		Restart: func() {
+			// A clean exit; systemd (Restart=always) starts the new binary.
+			if p, err := os.FindProcess(os.Getpid()); err == nil {
+				p.Signal(syscall.SIGTERM)
+			}
+		},
+	}
+	go srv.Updater.Loop(ctx)
 	return srv.ListenAndServe(ctx, addr)
 }
 

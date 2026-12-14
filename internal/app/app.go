@@ -39,6 +39,7 @@ const (
 	SetResetDay   = "reset_day"   // 1..28
 	SetLastPeriod = "last_period" // period of the last monthly reset
 	SetTimezone   = "timezone"
+	SetAutoUpdate = "auto_update" // "0" turns daily automatic updates off
 )
 
 type App struct {
@@ -90,6 +91,12 @@ func (a *App) Host() string {
 func (a *App) Label() string {
 	v, _ := a.Store.Get(SetLabel)
 	return v
+}
+
+// AutoUpdate is on unless turned off in the panel.
+func (a *App) AutoUpdate() bool {
+	v, _ := a.Store.Get(SetAutoUpdate)
+	return v != "0"
 }
 
 func (a *App) PanelPath() string {

@@ -18,12 +18,14 @@ import (
 
 	"vpsp/internal/app"
 	"vpsp/internal/store"
+	"vpsp/internal/update"
 )
 
 type Server struct {
 	App     *app.App
 	UI      fs.FS // built frontend (index.html + assets)
 	Version string
+	Updater *update.Manager // nil disables the update API
 
 	panel   string // "/<panel_path>"
 	sub     string // "/<sub_path>"
@@ -64,6 +66,9 @@ func (s *Server) Handler() http.Handler {
 	api("GET", "/audit", s.audit)
 	api("GET", "/logs", s.logs)
 	api("POST", "/core/restart", s.restartCore)
+	api("GET", "/update", s.updateStatus)
+	api("POST", "/update/check", s.updateCheck)
+	api("POST", "/update/apply", s.updateApply)
 
 	mux.HandleFunc("GET "+p, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, p+"/", http.StatusFound)

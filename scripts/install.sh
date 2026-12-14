@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # vpsp one-line installer.
 #
-#   bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+#   bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh)
 #
 # Run it again to upgrade (data is kept). `... install.sh uninstall` removes it.
 #
@@ -204,7 +204,8 @@ NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=yes
-ReadWritePaths=$DATA
+# The binary directory is writable so the panel can update itself.
+ReadWritePaths=$DATA $(dirname "$BIN")
 
 [Install]
 WantedBy=multi-user.target
@@ -285,14 +286,14 @@ do_install() {
   "$BIN" ports --data "$DATA" | awk '{printf "    %s/%s\n", $2, $1}'
   echo "    80/tcp（证书申请和续期）"
   echo
-  echo "常用命令：vpsp info（查看地址）  vpsp passwd（重设密码）  journalctl -u vpsp -f（日志）"
+  echo "常用命令：vpsp info（查看地址）  vpsp passwd（重设密码）  vpsp update（更新）  journalctl -u vpsp -f（日志）"
 }
 
 do_uninstall() {
   need_root
   info "卸载 vpsp"
   systemctl disable --now vpsp 2>/dev/null || true
-  rm -f "$UNIT" "$BIN"
+  rm -f "$UNIT" "$BIN" "$BIN.old"
   systemctl daemon-reload
   ok "已删除服务和程序"
   if [ -d "$DATA" ]; then

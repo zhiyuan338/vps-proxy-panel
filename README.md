@@ -19,6 +19,7 @@ A single-binary proxy panel for your VPS: web panel, subscriptions and the proxy
 - **证书**：自动申请并续期 Let's Encrypt IP 证书（不需要域名），失败时自动回退自签证书
 - **安全**：随机端口 + 随机路径，登录失败限速，防 CSRF
 - **界面**：深色 / 浅色自动切换，电脑和手机都好用
+- **自动更新**：每天凌晨 4 点（北京时间）自动安装新版本，也可以在面板里检查更新、一键更新
 - **轻量**：空闲约 50MB 内存，512MB 内存的小机器也能跑
 
 ### 安装
@@ -26,8 +27,10 @@ A single-binary proxy panel for your VPS: web panel, subscriptions and the proxy
 用 root 登录一台全新的 Debian 12/13 或 Ubuntu 22.04/24.04（amd64 / arm64），执行：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh)
 ```
+
+这条命令和版本无关，永远安装最新版本。
 
 安装过程：
 
@@ -47,12 +50,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/m
 - 忘了密码：在服务器上运行 `vpsp passwd`
 - 证书还没申请成功时浏览器会提示不安全，选择继续访问即可（每 6 小时自动重试）
 
-### 升级 / 卸载
+### 更新 / 卸载
 
-再执行一次安装命令就是升级，数据全部保留。卸载：
+默认每天凌晨 4 点自动更新到最新版本（更新时代理中断几秒）。也可以在面板「设置 → 常规 → 版本更新」里检查更新、立即更新或关闭自动更新，或在服务器上运行 `vpsp update`。再执行一次安装命令同样会升级，数据全部保留。
+
+> v0.1.1 及更早的版本没有自动更新：先手动执行一次安装命令，之后就会自动更新。版本号带后缀的自定义版本（如 `v0.1.0-nj.2`）不会自动更新。
+
+卸载：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh) uninstall
+bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh) uninstall
 ```
 
 卸载时会询问是否删除数据，默认保留。
@@ -61,10 +68,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/m
 
 ```bash
 VPSP_ADMIN_PASSWORD='你的密码' VPSP_TUNE=yes VPSP_SSH_HARDEN=no \
-  bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+  bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh)
 ```
 
-其他变量：`VPSP_HOST`（公网 IP，默认自动检测）、`VPSP_VERSION`（如 `v0.1.0`）、`VPSP_SKIP_CERT=yes`（只用自签证书）。
+其他变量：`VPSP_HOST`（公网 IP，默认自动检测）、`VPSP_VERSION`（安装指定版本，默认最新）、`VPSP_SKIP_CERT=yes`（只用自签证书）。
 
 ### 服务器上的命令
 
@@ -73,6 +80,7 @@ VPSP_ADMIN_PASSWORD='你的密码' VPSP_TUNE=yes VPSP_SSH_HARDEN=no \
 | `vpsp info` | 查看面板地址、订阅地址、节点端口 |
 | `vpsp passwd` | 重设管理员密码（会退出所有已登录的会话） |
 | `vpsp ports` | 列出需要放行的端口 |
+| `vpsp update` | 更新到最新版本（`--check` 只检查） |
 | `systemctl status vpsp` / `journalctl -u vpsp -f` | 服务状态 / 日志 |
 
 数据都在 `/var/lib/vpsp`，备份这个目录即可。
@@ -105,6 +113,7 @@ scripts/dev.sh   # 本地预览 http://127.0.0.1:8765/panel/（密码 localtest-
 - **Certificates**: Let's Encrypt IP certificate issued and renewed automatically (no domain needed), falls back to self-signed
 - **Security**: random port + random path, login rate limiting, CSRF protection
 - **UI**: automatic dark / light theme, works on desktop and phone (Chinese interface)
+- **Automatic updates**: installs new releases daily at 04:00 (Beijing time); check and update from the panel any time
 - **Lightweight**: about 50 MB RAM when idle; runs on 512 MB VPSes
 
 ### Install
@@ -112,10 +121,10 @@ scripts/dev.sh   # 本地预览 http://127.0.0.1:8765/panel/（密码 localtest-
 As root on a fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 / arm64):
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh)
 ```
 
-The installer checks the OS, downloads the binary and verifies its sha256, optionally tunes the network (BBR, buffers, swap on small machines) and disables SSH password login (only if an SSH key is present), **asks you to set the admin password on the command line**, requests the certificate (port 80 must be reachable), and prints the panel URL, subscription URL and the ports to open.
+The command is version-independent: it always installs the latest release. The installer checks the OS, downloads the binary and verifies its sha256, optionally tunes the network (BBR, buffers, swap on small machines) and disables SSH password login (only if an SSH key is present), **asks you to set the admin password on the command line**, requests the certificate (port 80 must be reachable), and prints the panel URL, subscription URL and the ports to open.
 
 > If your cloud provider has a security group / firewall, open the listed ports and 80/tcp.
 
@@ -126,18 +135,22 @@ The installer checks the OS, downloads the binary and verifies its sha256, optio
 - Forgot the password: run `vpsp passwd` on the server
 - Until the certificate is issued the browser shows a warning; continue anyway (it retries every 6 hours)
 
-### Upgrade / uninstall
+### Update / uninstall
 
-Run the install command again to upgrade; all data is kept. To uninstall, append `uninstall` to the command. You will be asked whether to delete the data (default: keep).
+By default the server updates itself to the latest release every day at 04:00 Beijing time (the proxy drops for a few seconds). In the panel, *设置 → 常规 → 版本更新* lets you check for updates, update now or turn automatic updates off; on the server, run `vpsp update`. Running the install command again also upgrades; all data is kept.
+
+> v0.1.1 and earlier have no automatic updates: run the install command once by hand, after that they update themselves. Builds with a version suffix (e.g. `v0.1.0-nj.2`) are never updated automatically.
+
+To uninstall, append `uninstall` to the command. You will be asked whether to delete the data (default: keep).
 
 ### Unattended install
 
 ```bash
 VPSP_ADMIN_PASSWORD='your-password' VPSP_TUNE=yes VPSP_SSH_HARDEN=no \
-  bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+  bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh)
 ```
 
-Other variables: `VPSP_HOST` (public IP, auto-detected by default), `VPSP_VERSION` (e.g. `v0.1.0`), `VPSP_SKIP_CERT=yes` (self-signed only).
+Other variables: `VPSP_HOST` (public IP, auto-detected by default), `VPSP_VERSION` (install a specific release; default latest), `VPSP_SKIP_CERT=yes` (self-signed only).
 
 ### Server commands
 
@@ -146,6 +159,7 @@ Other variables: `VPSP_HOST` (public IP, auto-detected by default), `VPSP_VERSIO
 | `vpsp info` | Show panel URL, subscription URLs, node ports |
 | `vpsp passwd` | Reset the admin password (logs out all sessions) |
 | `vpsp ports` | List ports to open in the firewall |
+| `vpsp update` | Update to the latest release (`--check` only checks) |
 | `systemctl status vpsp` / `journalctl -u vpsp -f` | Service status / logs |
 
 All data lives in `/var/lib/vpsp`; back up that directory.

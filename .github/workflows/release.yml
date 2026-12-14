@@ -32,5 +32,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/vpsp-linux-amd64 dist/vpsp-linux-arm64 dist/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" dist/vpsp-linux-amd64 dist/vpsp-linux-arm64 dist/SHA256SUMS scripts/install.sh \
             --title "$GITHUB_REF_NAME" --generate-notes

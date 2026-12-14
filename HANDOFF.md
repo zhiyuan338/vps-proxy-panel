@@ -17,7 +17,8 @@
 
 ### 使用者与范围（已和用户确认过，不要擅自扩大）
 
-- 一个管理员，给家人朋友发「订阅 Key」。**没有**注册、支付、用户自助页、Telegram 通知、备份恢复、在线升级、多服务器管理。
+- 一个管理员，给家人朋友发「订阅 Key」。**没有**注册、支付、用户自助页、Telegram 通知、备份恢复、多服务器管理。
+- 2026-12-14 用户要求加入**检查更新 / 自动更新**（见 3.6），安装命令改为与版本无关：`bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/download/install.sh)`（install.sh 作为 Release 附件发布）。
 - 每台 VPS 独立安装一套。
 - 证书只用 Let's Encrypt **IP 证书**（短期证书 profile `shortlived`，约 6 天有效），不支持域名。
 - 管理员密码**必须在安装时由用户在命令行输入**（输两次，至少 10 位），不允许随机生成或打印到屏幕。忘记密码用 `vpsp passwd`。
@@ -36,6 +37,7 @@ internal/sub/        订阅生成（链接 / Clash / sing-box），Clash 模板�
 internal/cert/       lego 申请 IP 证书（HTTP-01，占用 80 端口），失败回退自签
 internal/sys/        CPU/内存/磁盘/网速采集（gopsutil）
 internal/web/        HTTP 服务、登录会话、限速、REST API、订阅接口
+internal/update/     检查 GitHub Release、下载校验替换程序、每天自动更新
 web/                 前端：Vite + React 19 + TypeScript + Tailwind v4 + Radix + Recharts
 web/embed.go         把 web/dist 嵌入二进制（package webui）
 scripts/install.sh   一键安装 / 升级 / 卸载
@@ -76,6 +78,13 @@ scripts/dev.sh       本地预览（演示数据）
 - 配置 `legacy_sni` 的节点对旧 SNI 返回 `cert/legacy.pem` 和 `cert/legacy.key` 对应的证书，其他客户端使用面板当前证书。VMess-WS 保留原 WebSocket early data 设置。
 - 申请 IP 证书时保留 `DisableCommonName = true`，IP 仅写入 SAN。
 
+### 3.6 更新
+- `internal/update`：每 6 小时查 GitHub `releases/latest`；自动更新开启时（设置项 `auto_update`，默认开）在北京时间 04:00–05:00 安装新版本，每天最多尝试一次。
+- 安装流程：下载 `vpsp-linux-<arch>` + `SHA256SUMS` → 校验 → 运行 `新程序 version` 必须等于标签 → 原程序硬链接为 `vpsp.old` → rename 覆盖 → 给自己发 SIGTERM，正常退出后由 systemd（Restart=always）拉起新程序。
+- 只在 systemd 下（有 `INVOCATION_ID`）、Linux、正式版本号时允许面板内更新；`dev` 不更新。版本号带后缀（如 `v0.1.0-nj.2`）视为自定义版本，**不会自动更新**，只能手动。
+- systemd 单元有 `ProtectSystem=full`，所以单元里 `ReadWritePaths` 包含 `/usr/local/bin`，否则无法替换程序。v0.1.1 及以前的服务器需要手动重跑一次安装命令（更新单元文件）才能自动更新。
+- 命令行：`vpsp update [--check]`。API：`GET /api/update`、`POST /api/update/check`、`POST /api/update/apply`。
+
 ## 4. 开发与测试
 
 需要 Go 1.27+、Node 22+。构建标签固定为 `with_quic,with_utls,badlinkname,tfogo_checklinkname0`，链接参数 `-checklinkname=0`（sing-box 要求），都写在 `Makefile` 里。
@@ -101,7 +110,8 @@ scripts/dev.sh      # http://127.0.0.1:8765/panel/ ，密码 localtest-password�
 1. 改代码，`make web && make test` 通过。
 2. 提交（仓库有 gitleaks pre-commit hook：`git config core.hooksPath .githooks`，需要 `brew install gitleaks`；**不得绕过或关闭密钥扫描**）。
 3. `git tag vX.Y.Z && git push origin vX.Y.Z` → GitHub Actions 自动测试、编译 amd64/arm64、生成 `SHA256SUMS` 并创建 Release。
-4. 用户在服务器上重新执行安装命令即升级。
+4. 已安装的服务器会在次日凌晨 4 点自动更新；也可在面板里立即更新、运行 `vpsp update` 或重跑安装命令。
+5. 发布前确认 release.yml 仍把 `scripts/install.sh` 作为附件上传（安装命令依赖它）。
 
 ## 6. 还没做 / 没验证的
 

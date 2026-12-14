@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 	"vpsp/internal/store"
 	"vpsp/internal/sub"
 	"vpsp/internal/traffic"
+	"vpsp/internal/update"
 )
 
 const sessionCookie = "vpsp_session"
@@ -344,21 +346,23 @@ func (s *Server) updateNode(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	a := s.App
 	writeJSON(w, map[string]any{
-		"host":       a.Host(),
-		"label":      a.Label(),
-		"pool_bytes": a.PoolBytes(),
-		"reset_day":  a.ResetDay(),
-		"panel_url":  a.PanelURL(),
-		"panel_port": a.PanelPort(),
-		"version":    s.Version,
+		"host":        a.Host(),
+		"label":       a.Label(),
+		"pool_bytes":  a.PoolBytes(),
+		"reset_day":   a.ResetDay(),
+		"panel_url":   a.PanelURL(),
+		"panel_port":  a.PanelPort(),
+		"version":     s.Version,
+		"auto_update": a.AutoUpdate(),
 	})
 }
 
 func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		Label     *string `json:"label"`
-		PoolBytes *int64  `json:"pool_bytes"`
-		ResetDay  *int    `json:"reset_day"`
+		Label      *string `json:"label"`
+		PoolBytes  *int64  `json:"pool_bytes"`
+		ResetDay   *int    `json:"reset_day"`
+		AutoUpdate *bool   `json:"auto_update"`
 	}
 	if err := readJSON(r, &b); err != nil {
 		writeErr(w, 400, err.Error())
@@ -385,6 +389,13 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 		// current period as already handled.
 		st.SetInt(app.SetResetDay, int64(*b.ResetDay))
 		st.Set(app.SetLastPeriod, traffic.PeriodID(time.Now(), *b.ResetDay, s.App.Loc()))
+	}
+	if b.AutoUpdate != nil {
+		v := "1"
+		if !*b.AutoUpdate {
+			v = "0"
+		}
+		st.Set(app.SetAutoUpdate, v)
 	}
 	if err := s.App.Evaluate(time.Now()); err != nil {
 		writeErr(w, 500, err.Error())
@@ -479,4 +490,40 @@ func (s *Server) subscription(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Content-Disposition", "attachment; filename*=UTF-8''"+urlPathEscape(name)+"."+ext)
 	w.Write(body)
+}
+
+// ---------- update ----------
+
+func (s *Server) updater(w http.ResponseWriter) *update.Manager {
+	if s.Updater == nil {
+		writeErr(w, 404, "不支持在线更新")
+	}
+	return s.Updater
+}
+
+func (s *Server) updateStatus(w http.ResponseWriter, r *http.Request) {
+	if u := s.updater(w); u != nil {
+		writeJSON(w, u.Status())
+	}
+}
+
+func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request) {
+	if u := s.updater(w); u != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		writeJSON(w, u.Check(ctx))
+	}
+}
+
+func (s *Server) updateApply(w http.ResponseWriter, r *http.Request) {
+	u := s.updater(w)
+	if u == nil {
+		return
+	}
+	if ok, reason := u.Start(); !ok {
+		writeErr(w, 400, reason)
+		return
+	}
+	s.App.Store.Audit("update_start", u.Status().Updating, clientIP(r))
+	writeJSON(w, u.Status())
 }

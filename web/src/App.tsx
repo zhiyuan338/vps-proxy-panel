@@ -2,8 +2,8 @@ import { KeyRound, LayoutDashboard, LogOut, Monitor, Moon, Server, Settings as S
 import { useEffect, useState, type ReactNode } from "react";
 import { Toaster } from "sonner";
 import { TipProvider, Tip } from "./components/ui";
-import { api, setUnauthorizedHandler } from "./lib/api";
-import { useRoute, useTheme, type ThemePref } from "./lib/hooks";
+import { api, setUnauthorizedHandler, type UpdateStatus } from "./lib/api";
+import { useApi, useRoute, useTheme, type ThemePref } from "./lib/hooks";
 import { cn } from "./lib/utils";
 import Keys from "./pages/Keys";
 import Login from "./pages/Login";
@@ -53,6 +53,7 @@ export default function App() {
 function Shell({ version, theme, setTheme, onLogout }: { version: string; theme: ThemePref; setTheme: (t: ThemePref) => void; onLogout: () => void }) {
   const [route, go] = useRoute();
   const page = nav.find((n) => n.id === route) ? route : "overview";
+  const { data: upd } = useApi<UpdateStatus>("update", 30 * 60_000);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -106,7 +107,15 @@ function Shell({ version, theme, setTheme, onLogout }: { version: string; theme:
           ))}
         </nav>
         <div className="flex items-center justify-between border-t border-line px-3 py-3">
-          <span className="px-2 font-mono text-[11px] text-fg-3">{version}</span>
+          <span className="flex items-center gap-2 px-2">
+            <span className="font-mono text-[11px] text-fg-3">{version}</span>
+            {upd?.available && (
+              <button onClick={() => go("settings")} className="inline-flex items-center gap-1 text-[11px] font-medium text-accent hover:underline">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                有新版本
+              </button>
+            )}
+          </span>
           <div className="flex items-center gap-0.5">
             <Tip content={`主题：${themeLabel}`}>
               <button onClick={() => setTheme(nextTheme[theme])} className="rounded-md p-2 text-fg-2 hover:bg-surface-2 hover:text-fg" aria-label="切换主题">

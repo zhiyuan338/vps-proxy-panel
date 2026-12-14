@@ -123,6 +123,22 @@ export type Settings = {
   panel_url: string;
   panel_port: number;
   version: string;
+  auto_update: boolean;
+};
+
+export type UpdateStatus = {
+  current: string;
+  latest: string;
+  latest_url: string;
+  available: boolean;
+  checked_at: string;
+  error: string;
+  updating: string;
+  can_apply: boolean;
+  reason: string;
+  auto: boolean;
+  auto_hour: number;
+  custom: boolean;
 };
 
 export type AuditEntry = { id: number; ts: number; action: string; detail: string; ip: string };

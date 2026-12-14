@@ -12,6 +12,7 @@ import (
 	"testing/fstest"
 
 	"vpsp/internal/app"
+	"vpsp/internal/update"
 )
 
 const pw = "correct horse battery"
@@ -132,5 +133,33 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 	if r, _ := do(t, c, "POST", url, `{"password":"`+pw+`"}`, nil); r.StatusCode != 429 {
 		t.Fatalf("6th attempt should be locked out even with the right password, got %d", r.StatusCode)
+	}
+}
+
+func TestUpdateAPI(t *testing.T) {
+	ts0, a, c := setup(t)
+	ts0.Close()
+	s := New(a, fstest.MapFS{"index.html": {Data: []byte("ui")}}, "dev")
+	s.Updater = &update.Manager{Current: "dev", Auto: a.AutoUpdate}
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	p := ts.URL + "/" + a.PanelPath()
+	h := map[string]string{"X-VPSP": "1"}
+	if r, _ := do(t, c, "POST", p+"/api/login", `{"password":"`+pw+`"}`, h); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	var st update.Status
+	_, body := do(t, c, "GET", p+"/api/update", "", nil)
+	if err := json.Unmarshal([]byte(body), &st); err != nil || st.CanApply || st.Reason == "" || !st.Auto {
+		t.Fatalf("status: %s", body)
+	}
+	if r, body := do(t, c, "POST", p+"/api/update/apply", "", h); r.StatusCode != 400 {
+		t.Fatalf("apply on dev build: %d %s", r.StatusCode, body)
+	}
+	if r, body := do(t, c, "PATCH", p+"/api/settings", `{"auto_update":false}`, h); r.StatusCode != 200 || !strings.Contains(body, `"auto_update":false`) {
+		t.Fatalf("settings: %d %s", r.StatusCode, body)
+	}
+	if a.AutoUpdate() {
+		t.Fatal("auto update should be off")
 	}
 }

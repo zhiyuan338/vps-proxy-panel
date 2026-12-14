@@ -1,8 +1,8 @@
-import { Copy, RefreshCw, RotateCcw } from "lucide-react";
+import { Copy, ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Button, Card, CardHeader, ConfirmDialog, Dialog, Field, Input, PageHeader, Skeleton } from "../components/ui";
-import { api, type AuditEntry, type Settings as SettingsData } from "../lib/api";
+import { Badge, Button, Card, CardHeader, ConfirmDialog, Dialog, Field, Input, PageHeader, Skeleton, Switch } from "../components/ui";
+import { api, type AuditEntry, type Settings as SettingsData, type UpdateStatus } from "../lib/api";
 import { GB, dateTimeStr } from "../lib/format";
 import { useApi } from "../lib/hooks";
 import { cn, copyText } from "../lib/utils";
@@ -22,6 +22,8 @@ const actionNames: Record<string, string> = {
   core_restart: "重启代理",
   monthly_reset: "每月清零",
   cert_renewed: "证书更新",
+  update_start: "开始更新",
+  update: "程序已更新",
 };
 
 export default function Settings({ version }: { version: string }) {
@@ -149,13 +151,152 @@ function General({ version }: { version: string }) {
             <Row label="服务器 IP">
               <code className="font-mono text-xs">{s.host}</code>
             </Row>
-            <Row label="版本">
-              <code className="font-mono text-xs">{version}</code>
-            </Row>
           </div>
         )}
       </Card>
+
+      <UpdateCard version={version} />
     </>
+  );
+}
+
+function UpdateCard({ version }: { version: string }) {
+  const { data: u, setData } = useApi<UpdateStatus>("update");
+  const [checking, setChecking] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [waiting, setWaiting] = useState("");
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const r = await api<UpdateStatus>("update/check", { method: "POST" });
+      setData(r);
+      if (r.error) toast.error(r.error);
+      else if (!r.available) toast.success("已经是最新版本");
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const setAuto = async (auto: boolean) => {
+    if (u) setData({ ...u, auto });
+    try {
+      await api("settings", { method: "PATCH", body: { auto_update: auto } });
+      toast.success(auto ? "已开启自动更新" : "已关闭自动更新");
+    } catch (e: any) {
+      toast.error(e.message);
+      if (u) setData({ ...u });
+    }
+  };
+
+  const apply = async () => {
+    const r = await api<UpdateStatus>("update/apply", { method: "POST" });
+    setData(r);
+    setWaiting(r.updating);
+  };
+
+  // While updating, poll until the restarted process reports the new version.
+  useEffect(() => {
+    if (!waiting) return;
+    const started = Date.now();
+    const t = setInterval(async () => {
+      if (Date.now() - started > 4 * 60_000) {
+        clearInterval(t);
+        setWaiting("");
+        toast.error("更新超时，请稍后刷新页面查看");
+        return;
+      }
+      try {
+        const r = await api<UpdateStatus>("update");
+        if (r.current === waiting) {
+          clearInterval(t);
+          toast.success(`已更新到 ${waiting}`);
+          setTimeout(() => window.location.reload(), 1000);
+        } else if (!r.updating && r.error) {
+          clearInterval(t);
+          setWaiting("");
+          setData(r);
+          toast.error(r.error);
+        }
+      } catch {
+        // The service is restarting.
+      }
+    }, 2000);
+    return () => clearInterval(t);
+  }, [waiting]);
+
+  const busy = !!waiting || !!u?.updating;
+
+  return (
+    <Card>
+      <CardHeader
+        title="版本更新"
+        action={
+          <Button size="sm" loading={checking} disabled={busy || (u ? !u.current.startsWith("v") : true)} onClick={check}>
+            检查更新
+          </Button>
+        }
+      />
+      {!u ? (
+        <div className="px-5 pb-5">
+          <Skeleton className="h-16 w-full" />
+        </div>
+      ) : (
+        <div className="divide-y divide-line border-t border-line">
+          <Row label="当前版本">
+            <span className="flex items-center gap-2">
+              <code className="font-mono text-xs">{u.current || version}</code>
+              {u.available ? (
+                <Badge tone="accent" dot>
+                  有新版本
+                </Badge>
+              ) : u.latest && !u.error ? (
+                <Badge tone="ok">已是最新</Badge>
+              ) : null}
+            </span>
+          </Row>
+          {u.available && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <span className="flex items-center gap-2 text-[13px]">
+                <span className="text-fg-2">新版本</span>
+                <code className="font-mono text-xs">{u.latest}</code>
+                {u.latest_url && (
+                  <a href={u.latest_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-xs text-accent hover:underline">
+                    更新内容 <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </span>
+              {u.can_apply ? (
+                <Button size="sm" variant="primary" loading={busy} onClick={() => setConfirm(true)}>
+                  {busy ? "正在更新" : "立即更新"}
+                </Button>
+              ) : (
+                <span className="text-xs text-fg-3">{u.reason}</span>
+              )}
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-3 px-5 py-3">
+            <span className="text-[13px] text-fg-2">
+              自动更新
+              <span className="ml-2 text-xs text-fg-3">{u.custom ? "自定义版本不自动更新" : `每天 ${String(u.auto_hour).padStart(2, "0")}:00（北京时间）`}</span>
+            </span>
+            <Switch checked={u.auto} disabled={u.custom} onCheckedChange={setAuto} aria-label="自动更新" />
+          </div>
+          {u.error && !busy && <p className="px-5 py-3 text-xs text-bad">{u.error}</p>}
+          {!u.current.startsWith("v") && <p className="px-5 py-3 text-xs text-fg-3">{u.reason}</p>}
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={`更新到 ${u?.latest ?? ""}？`}
+        desc="下载完成后服务会自动重启，代理会中断几秒。"
+        confirmText="更新"
+        onConfirm={apply}
+      />
+    </Card>
   );
 }
 
