@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	"vpsp/internal/store"
 )
@@ -35,10 +36,13 @@ func UDPNode(id string) bool { return id == NodeHy2 || id == NodeTUIC }
 
 // NodeExtra holds protocol-specific settings stored in nodes.extra.
 type NodeExtra struct {
-	PrivateKey string `json:"private_key,omitempty"` // reality
-	PublicKey  string `json:"public_key,omitempty"`  // reality
-	ShortID    string `json:"short_id,omitempty"`    // reality
-	Path       string `json:"path,omitempty"`        // vmess ws
+	PrivateKey      string `json:"private_key,omitempty"` // reality
+	PublicKey       string `json:"public_key,omitempty"`  // reality
+	ShortID         string `json:"short_id,omitempty"`    // reality
+	MaxEarlyData    int    `json:"max_early_data,omitempty"`
+	EarlyDataHeader string `json:"early_data_header_name,omitempty"`
+	LegacySNI       string `json:"legacy_sni,omitempty"`
+	Path            string `json:"path,omitempty"` // vmess ws
 }
 
 func ParseExtra(n store.Node) NodeExtra {
@@ -89,12 +93,17 @@ func BuildConfig(in Input) ([]byte, error) {
 		}
 	}
 	tlsFiles := obj{"enabled": true, "certificate_path": in.CertPath, "key_path": in.KeyPath}
-	withALPN := func(alpn ...string) obj {
+	withALPN := func(ex NodeExtra, alpn ...string) obj {
 		t := obj{}
 		for k, v := range tlsFiles {
 			t[k] = v
 		}
-		t["alpn"] = alpn
+		if ex.LegacySNI != "" {
+			t = obj{"enabled": true, "certificate_provider": obj{"type": "legacy_sni", "sni": ex.LegacySNI, "dir": filepath.Dir(in.CertPath)}}
+		}
+		if len(alpn) > 0 {
+			t["alpn"] = alpn
+		}
 		return t
 	}
 
@@ -108,7 +117,8 @@ func BuildConfig(in Input) ([]byte, error) {
 		users := []obj{}
 		switch n.ID {
 		case NodeReality:
-			for _, k := range active {
+			for _, key := range active {
+				k := key.ForNode(n.ID)
 				users = append(users, obj{"name": k.User(), "uuid": k.UUID, "flow": "xtls-rprx-vision"})
 			}
 			ib["type"] = "vless"
@@ -123,30 +133,39 @@ func BuildConfig(in Input) ([]byte, error) {
 				},
 			}
 		case NodeHy2:
-			for _, k := range active {
+			for _, key := range active {
+				k := key.ForNode(n.ID)
 				users = append(users, obj{"name": k.User(), "password": k.Password})
 			}
 			ib["type"] = "hysteria2"
-			ib["tls"] = withALPN("h3")
+			ib["tls"] = withALPN(ex, "h3")
 		case NodeTUIC:
-			for _, k := range active {
+			for _, key := range active {
+				k := key.ForNode(n.ID)
 				users = append(users, obj{"name": k.User(), "uuid": k.UUID, "password": k.Password})
 			}
 			ib["type"] = "tuic"
 			ib["congestion_control"] = "bbr"
-			ib["tls"] = withALPN("h3")
+			ib["tls"] = withALPN(ex, "h3")
 		case NodeAnyTLS:
-			for _, k := range active {
+			for _, key := range active {
+				k := key.ForNode(n.ID)
 				users = append(users, obj{"name": k.User(), "password": k.Password})
 			}
 			ib["type"] = "anytls"
-			ib["tls"] = tlsFiles
+			ib["tls"] = withALPN(ex)
 		case NodeVMessWS:
-			for _, k := range active {
+			for _, key := range active {
+				k := key.ForNode(n.ID)
 				users = append(users, obj{"name": k.User(), "uuid": k.UUID, "alterId": 0})
 			}
 			ib["type"] = "vmess"
-			ib["transport"] = obj{"type": "ws", "path": ex.Path}
+			ws := obj{"type": "ws", "path": ex.Path}
+			if ex.MaxEarlyData > 0 {
+				ws["max_early_data"] = ex.MaxEarlyData
+				ws["early_data_header_name"] = ex.EarlyDataHeader
+			}
+			ib["transport"] = ws
 		default:
 			return nil, fmt.Errorf("unknown node %q", n.ID)
 		}

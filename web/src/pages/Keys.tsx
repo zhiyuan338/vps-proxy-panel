@@ -240,7 +240,7 @@ function KeyRow({ k, ...a }: { k: Key } & Actions) {
     <tr className="group transition-colors hover:bg-surface-2/40">
       <td className="py-3 pr-3 pl-5">
         <div className="flex items-center gap-2.5">
-          <span className="font-medium">{k.name}</span>
+          <span className="font-medium">{k.name}{k.pool_exempt && "（不计总池）"}</span>
           <Badge tone={st.tone} dot>
             {st.label}
           </Badge>
@@ -279,7 +279,7 @@ function KeyCard({ k, ...a }: { k: Key } & Actions) {
     <Card className="p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="truncate text-[15px] font-medium">{k.name}</div>
+          <div className="truncate text-[15px] font-medium">{k.name}{k.pool_exempt && "（不计总池）"}</div>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <Badge tone={st.tone} dot>
               {st.label}

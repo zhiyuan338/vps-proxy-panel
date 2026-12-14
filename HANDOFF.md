@@ -1,5 +1,7 @@
 # 交接文档 / Handoff
 
+> NJ 已从 s-ui 迁移至 v0.1.0-nj.2。升级时请保留以下兼容逻辑，避免使用 v0.1.0 覆盖线上程序。
+
 > 给接手这个项目的开发者（或 AI 助手）。读完这一份就能继续开发、测试和发布。
 > 最后更新：2026-12-14，版本 v0.1.0。
 
@@ -54,8 +56,8 @@ scripts/dev.sh       本地预览（演示数据）
 ### 3.2 流量统计
 - `core.Tracker` 实现 sing-box 的 `adapter.ConnectionTracker`，用 `bufio.NewInt64CounterConn` 按用户计数，同时记录打开的连接（来源 IP、入站）用于「在线设备」。Tracker 跨 box 实例复用。
 - `App.Tick` 每 30 秒：把内存计数写入 `keys.up/down` 和 `traffic_daily` → 检查月度清零 → `Evaluate`（上限/到期/总池）→ 状态有变化才重建配置。
-- 已删除 Key 的流量记到 `key_id=0`，保证总池统计不丢。
-- 计费周期：每月 `reset_day`（1–28）00:00，时区 Asia/Shanghai。总池用量 = 本周期 `traffic_daily` 之和。
+- 删除 Key 后，普通流量归入 `key_id=0`，免计流量归入 `key_id=-1`。
+- 每月 `reset_day`（1–28）00:00 按 Asia/Shanghai 清零。总池统计本周期 `traffic_daily`，排除 `pool_exempt` 中的 Key 和免计归档。免计 Key 仍受自身额度和到期时间限制。
 - `blocked` 字段是自动状态（`limit`/`expired`/`pool`），`enabled` 是手动开关，两者独立。清零后超额状态自动恢复，手动停用不恢复。
 
 ### 3.3 Web / 安全
@@ -68,6 +70,11 @@ scripts/dev.sh       本地预览（演示数据）
 ### 3.4 数据
 - 全部在 `/var/lib/vpsp/`：`vpsp.db`（settings / nodes / keys / traffic_daily / sessions / audit）和 `cert/`。
 - settings 键名见 `internal/app/app.go` 顶部常量。
+
+### 3.5 迁移兼容
+- `node_credentials` 保存导入的分协议凭据。服务端和三种订阅格式均通过 `Key.ForNode` 读取。重置订阅会清除旧凭据，改名会保留。
+- 配置 `legacy_sni` 的节点对旧 SNI 返回 `cert/legacy.pem` 和 `cert/legacy.key` 对应的证书，其他客户端使用面板当前证书。VMess-WS 保留原 WebSocket early data 设置。
+- 申请 IP 证书时保留 `DisableCommonName = true`，IP 仅写入 SAN。
 
 ## 4. 开发与测试
 
@@ -98,7 +105,7 @@ scripts/dev.sh      # http://127.0.0.1:8765/panel/ ，密码 localtest-password�
 
 ## 6. 还没做 / 没验证的
 
-- **没有在真实 VPS 上跑过**（用户要求暂缓）。未验证：真实申请 Let's Encrypt IP 证书、真实 systemd 下运行、ufw/firewalld 放行、BBR/swap、SSH 加固。第一次上真机时重点看这几项。
+- NJ 已实测签发 Let's Encrypt IP 证书、systemd 运行、面板登录、订阅和新旧客户端五节点转发。尚未观察首次定时续期。安装脚本的 ufw/firewalld 放行、BBR/swap 和 SSH 加固仍待真机验证。
 - 只支持 IPv4 公网地址（安装时检测 IPv4）。
 - 面板端口/路径装好后不能在界面里改（改数据库 settings 后重启可以）。
 - 日志页依赖 `journalctl -u vpsp`。
@@ -108,7 +115,7 @@ scripts/dev.sh      # http://127.0.0.1:8765/panel/ ，密码 localtest-password�
 - Python 相关一律用 `uv run python`，不要直接用系统 `python3`/`pip`。
 - 禁止把 API Key、Token、密码、私钥、真实凭据提交到 Git；提交前必须过 gitleaks，不得修改或绕过扫描 hook。
 - 界面文案用简洁中文；用户不喜欢多余的说明文字（已按要求删掉节点页标题下的说明、弹窗底部分割线等）。
-- 用户的另一台旧服务器（NJ）用的是另一套方案（s-ui），与本仓库无关，**不要去改动**。
+- NJ 已停用旧服务，保留原文件和备份用于回滚。
 
 ## 8. 许可证
 

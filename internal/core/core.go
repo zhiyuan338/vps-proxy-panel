@@ -8,7 +8,7 @@ import (
 	"time"
 
 	box "github.com/sagernet/sing-box"
-	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common/json"
 )
@@ -16,7 +16,8 @@ import (
 // Core runs one embedded sing-box instance at a time and swaps it when the
 // config changes.
 type Core struct {
-	Tracker *Tracker
+	Tracker     *Tracker
+	CurrentCert adapter.CertificateProvider
 
 	mu        sync.Mutex
 	instance  *box.Box
@@ -31,7 +32,7 @@ func New() *Core { return &Core{Tracker: NewTracker()} }
 
 // Check parses and builds a config without starting it.
 func Check(cfg []byte) error {
-	ctx, cancel := context.WithCancel(include.Context(context.Background()))
+	ctx, cancel := context.WithCancel(boxContext(nil))
 	defer cancel()
 	opts, err := json.UnmarshalExtendedContext[option.Options](ctx, cfg)
 	if err != nil {
@@ -45,7 +46,7 @@ func Check(cfg []byte) error {
 }
 
 func (c *Core) start(cfg []byte) error {
-	ctx, cancel := context.WithCancel(include.Context(context.Background()))
+	ctx, cancel := context.WithCancel(boxContext(c.CurrentCert))
 	opts, err := json.UnmarshalExtendedContext[option.Options](ctx, cfg)
 	if err != nil {
 		cancel()

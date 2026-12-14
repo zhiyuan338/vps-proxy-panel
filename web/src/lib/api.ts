@@ -42,6 +42,7 @@ export type Key = {
   id: number;
   name: string;
   token: string;
+  pool_exempt?: boolean;
   limit_bytes: number;
   expire_at: number;
   enabled: boolean;

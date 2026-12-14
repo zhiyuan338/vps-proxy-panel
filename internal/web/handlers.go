@@ -465,7 +465,7 @@ func (s *Server) subscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	total := k.LimitBytes
-	if total == 0 {
+	if total == 0 && !k.PoolExempt {
 		total = s.App.PoolBytes()
 	}
 	h := w.Header()

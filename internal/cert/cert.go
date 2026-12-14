@@ -199,6 +199,8 @@ func (m *Manager) ObtainACME() error {
 	}
 	user := &acmeUser{key: key}
 	cfg := lego.NewConfig(user)
+	// IP identifiers must be in the SAN extension only.
+	cfg.Certificate.DisableCommonName = true
 	if m.CADir != "" {
 		cfg.CADirURL = m.CADir
 	}

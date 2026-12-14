@@ -60,6 +60,7 @@ func Open(dataDir string, dev bool) (*App, error) {
 	}
 	a := &App{Store: st, Core: core.New(), DataDir: dataDir, Dev: dev}
 	a.Cert = &cert.Manager{Dir: filepath.Join(dataDir, "cert"), IP: a.Host()}
+	a.Core.CurrentCert = a.Cert
 	a.loc = time.FixedZone("CST", 8*3600)
 	if tz, _ := st.Get(SetTimezone); tz != "" {
 		if l, err := time.LoadLocation(tz); err == nil {
@@ -250,6 +251,7 @@ func (a *App) RotateKey(id int64) (store.Key, error) {
 		return k, err
 	}
 	k.Token, k.UUID, k.Password = newCredentials()
+	k.Overrides = nil
 	if err := a.Store.UpdateKey(k); err != nil {
 		return k, err
 	}
@@ -397,15 +399,11 @@ func (a *App) Flush(now time.Time) error {
 // PoolUsed is the server-wide usage in the current period.
 func (a *App) PoolUsed(now time.Time) int64 {
 	start := traffic.PeriodStart(now, a.ResetDay(), a.loc)
-	days, err := a.Store.Daily(start.Format("2006-01-02"), 0)
+	used, err := a.Store.PoolUsage(start.Format("2006-01-02"))
 	if err != nil {
 		return 0
 	}
-	var sum int64
-	for _, d := range days {
-		sum += d.Up + d.Down
-	}
-	return sum
+	return used
 }
 
 // MonthlyReset zeroes counters once per period. Returns true if it reset.

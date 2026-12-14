@@ -3,6 +3,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -43,6 +44,15 @@ CREATE TABLE IF NOT EXISTS keys (
 	created_at  INTEGER NOT NULL,
 	last_seen   INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS node_credentials (
+ key_id INTEGER PRIMARY KEY REFERENCES keys(id) ON DELETE CASCADE,
+ overrides TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_credentials AFTER UPDATE OF token ON keys
+ WHEN NEW.token != OLD.token BEGIN
+ DELETE FROM node_credentials WHERE key_id=OLD.id;
+END;
+CREATE TABLE IF NOT EXISTS pool_exempt (key_id INTEGER PRIMARY KEY REFERENCES keys(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS traffic_daily (
 	day    TEXT NOT NULL,
 	key_id INTEGER NOT NULL,
@@ -144,20 +154,35 @@ func (s *Store) UpsertNode(n Node) error {
 
 // ---------- keys ----------
 
+type Credential struct {
+	UUID     string `json:"uuid"`
+	Password string `json:"password"`
+}
+
 type Key struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	Token      string `json:"token"`
-	UUID       string `json:"-"`
-	Password   string `json:"-"`
-	LimitBytes int64  `json:"limit_bytes"`
-	ExpireAt   int64  `json:"expire_at"`
-	Enabled    bool   `json:"enabled"`
-	Blocked    string `json:"blocked"` // "", "limit", "expired", "pool"
-	Up         int64  `json:"up"`
-	Down       int64  `json:"down"`
-	CreatedAt  int64  `json:"created_at"`
-	LastSeen   int64  `json:"last_seen"`
+	Overrides  map[string]Credential `json:"-"`
+	PoolExempt bool                  `json:"pool_exempt,omitempty"`
+	ID         int64                 `json:"id"`
+	Name       string                `json:"name"`
+	Token      string                `json:"token"`
+	UUID       string                `json:"-"`
+	Password   string                `json:"-"`
+	LimitBytes int64                 `json:"limit_bytes"`
+	ExpireAt   int64                 `json:"expire_at"`
+	Enabled    bool                  `json:"enabled"`
+	Blocked    string                `json:"blocked"` // "", "limit", "expired", "pool"
+	Up         int64                 `json:"up"`
+	Down       int64                 `json:"down"`
+	CreatedAt  int64                 `json:"created_at"`
+	LastSeen   int64                 `json:"last_seen"`
+}
+
+// ForNode selects imported per-protocol credentials when present.
+func (k Key) ForNode(node string) Key {
+	if c, ok := k.Overrides[node]; ok {
+		k.UUID, k.Password = c.UUID, c.Password
+	}
+	return k
 }
 
 // Active reports whether the key's users should be present in the proxy config.
@@ -166,12 +191,18 @@ func (k Key) Active() bool { return k.Enabled && k.Blocked == "" }
 // User is the sing-box user name for this key.
 func (k Key) User() string { return "k" + strconv.FormatInt(k.ID, 10) }
 
-const keyCols = `id,name,token,uuid,password,limit_bytes,expire_at,enabled,blocked,up,down,created_at,last_seen`
+const keyCols = `id,name,token,uuid,password,limit_bytes,expire_at,enabled,blocked,up,down,created_at,last_seen,
+ COALESCE((SELECT overrides FROM node_credentials WHERE key_id=keys.id),'{}'),
+ EXISTS(SELECT 1 FROM pool_exempt WHERE key_id=keys.id)`
 
 func scanKey(sc interface{ Scan(...any) error }) (Key, error) {
 	var k Key
+	var overrides string
 	err := sc.Scan(&k.ID, &k.Name, &k.Token, &k.UUID, &k.Password, &k.LimitBytes, &k.ExpireAt,
-		&k.Enabled, &k.Blocked, &k.Up, &k.Down, &k.CreatedAt, &k.LastSeen)
+		&k.Enabled, &k.Blocked, &k.Up, &k.Down, &k.CreatedAt, &k.LastSeen, &overrides, &k.PoolExempt)
+	if err == nil && overrides != "{}" {
+		err = json.Unmarshal([]byte(overrides), &k.Overrides)
+	}
 	return k, err
 }
 
@@ -245,6 +276,11 @@ func (s *Store) DeleteKey(id int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	// Archive exempt history separately so deletion does not charge the pool.
+	var archive int64
+	if err := tx.QueryRow(`SELECT CASE WHEN EXISTS(SELECT 1 FROM pool_exempt WHERE key_id=?) THEN -1 ELSE 0 END`, id).Scan(&archive); err != nil {
+		return err
+	}
 	res, err := tx.Exec(`DELETE FROM keys WHERE id=?`, id)
 	if err != nil {
 		return err
@@ -254,8 +290,8 @@ func (s *Store) DeleteKey(id int64) error {
 	}
 	// Daily history of deleted keys is kept under key_id 0 so the server total stays right.
 	if _, err := tx.Exec(`INSERT INTO traffic_daily(day,key_id,up,down)
-		SELECT day,0,up,down FROM traffic_daily WHERE key_id=?
-		ON CONFLICT(day,key_id) DO UPDATE SET up=up+excluded.up, down=down+excluded.down`, id); err != nil {
+		SELECT day,?,up,down FROM traffic_daily WHERE key_id=?
+		ON CONFLICT(day,key_id) DO UPDATE SET up=up+excluded.up, down=down+excluded.down`, archive, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM traffic_daily WHERE key_id=?`, id); err != nil {
@@ -333,6 +369,12 @@ func (s *Store) Daily(since string, keyID int64) ([]DayTraffic, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) PoolUsage(since string) (int64, error) {
+	var total int64
+	err := s.db.QueryRow(`SELECT COALESCE(SUM(up+down),0) FROM traffic_daily WHERE day>=? AND key_id>=0 AND key_id NOT IN (SELECT key_id FROM pool_exempt)`, since).Scan(&total)
+	return total, err
 }
 
 func (s *Store) PruneDaily(before string) error {

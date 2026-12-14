@@ -25,7 +25,7 @@ func Evaluate(keys []store.Key, pool, poolUsed, now int64) map[int64]string {
 			out[k.ID] = BlockedExpired
 		case k.LimitBytes > 0 && k.Up+k.Down >= k.LimitBytes:
 			out[k.ID] = BlockedLimit
-		case poolFull:
+		case poolFull && !k.PoolExempt:
 			out[k.ID] = BlockedPool
 		default:
 			out[k.ID] = ""

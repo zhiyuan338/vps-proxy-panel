@@ -89,8 +89,8 @@ func hostPort(host string, port int) string { return net.JoinHostPort(host, strc
 // Links returns one share link per enabled node, in node order.
 func Links(p Params) []string {
 	var out []string
-	k := p.Key
 	for _, n := range p.nodes() {
+		k := p.Key.ForNode(n.ID)
 		frag := "#" + url.PathEscape(n.name)
 		hp := hostPort(p.Host, n.Port)
 		q := url.Values{}
@@ -187,11 +187,11 @@ type clashGroup struct {
 }
 
 func Clash(p Params) ([]byte, error) {
-	k := p.Key
 	var proxies []clashProxy
 	var names []string
 	zero := 0
 	for _, n := range p.nodes() {
+		k := p.Key.ForNode(n.ID)
 		c := clashProxy{Name: n.name, Server: p.Host, Port: n.Port}
 		switch n.ID {
 		case core.NodeReality:
@@ -250,10 +250,10 @@ func Clash(p Params) ([]byte, error) {
 type obj = map[string]any
 
 func SingBox(p Params) ([]byte, error) {
-	k := p.Key
 	var outs []obj
 	var names []string
 	for _, n := range p.nodes() {
+		k := p.Key.ForNode(n.ID)
 		o := obj{"tag": n.name, "server": p.Host, "server_port": n.Port}
 		tlsCert := obj{"enabled": true, "server_name": p.Host}
 		if p.Insecure {
