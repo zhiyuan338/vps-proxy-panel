@@ -7,8 +7,8 @@ import { useApi } from "../lib/hooks";
 import { cn } from "../lib/utils";
 
 const hints: Record<string, string> = {
-  reality: "最稳定，伪装成访问正常网站，首选",
-  hy2: "基于 QUIC，丢包高的晚高峰通常更快",
+  reality: "稳定首选",
+  hy2: "高峰更快",
   tuic: "基于 QUIC 的备用协议",
   anytls: "TLS 流量，备用",
   vmess: "兼容老客户端，无加密传输层，最后备用",

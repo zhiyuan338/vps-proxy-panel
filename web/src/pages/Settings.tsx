@@ -1,7 +1,7 @@
 import { Copy, RefreshCw, RotateCcw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Button, Card, CardHeader, ConfirmDialog, Field, Input, PageHeader, Skeleton } from "../components/ui";
+import { Button, Card, CardHeader, ConfirmDialog, Dialog, Field, Input, PageHeader, Skeleton } from "../components/ui";
 import { api, type AuditEntry, type Settings as SettingsData } from "../lib/api";
 import { GB, dateTimeStr } from "../lib/format";
 import { useApi } from "../lib/hooks";
@@ -49,7 +49,7 @@ export default function Settings({ version }: { version: string }) {
           </button>
         ))}
       </div>
-      <div className="max-w-[720px] space-y-4">
+      <div className="space-y-4">
         {tab === "general" && <General version={version} />}
         {tab === "security" && <Security />}
         {tab === "logs" && <Logs />}
@@ -101,8 +101,8 @@ function General({ version }: { version: string }) {
   return (
     <>
       <Card>
-        <CardHeader title="流量与订阅" desc="总池包含所有 Key 的用量；用完后全部 Key 暂停，到清零日自动恢复" />
-        <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2">
+        <CardHeader title="流量与订阅" />
+        <div className="grid gap-4 px-5 pb-5 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="每月流量总池" hint="留空表示不限">
             <div className="relative">
               <Input inputMode="numeric" value={pool} onChange={(e) => setPool(e.target.value)} placeholder="不限" className="pr-12" />
@@ -159,17 +159,25 @@ function General({ version }: { version: string }) {
   );
 }
 
-function Security() {
+function PasswordDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const [old, setOld] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const { data: audit } = useApi<AuditEntry[]>("audit");
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!open) return;
+    setOld("");
+    setPw("");
+    setPw2("");
     setErr("");
+  }, [open]);
+
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setErr("");
+    if (!old) return setErr("请输入旧密码");
     if (pw.length < 10) return setErr("新密码至少 10 位");
     if (pw !== pw2) return setErr("两次输入的新密码不一致");
     setBusy(true);
@@ -185,29 +193,51 @@ function Security() {
   };
 
   return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="修改密码"
+      footer={
+        <>
+          <Button onClick={() => onOpenChange(false)}>取消</Button>
+          <Button variant="primary" loading={busy} onClick={() => submit()}>
+            保存
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="旧密码">
+          <Input type="password" autoComplete="current-password" autoFocus value={old} onChange={(e) => setOld(e.target.value)} />
+        </Field>
+        <Field label="新密码" hint="至少 10 位">
+          <Input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        </Field>
+        <Field label="重新输入新密码">
+          <Input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+        </Field>
+        {err && <p className="text-[13px] text-bad">{err}</p>}
+        <button type="submit" className="hidden" />
+      </form>
+    </Dialog>
+  );
+}
+
+function Security() {
+  const [pwOpen, setPwOpen] = useState(false);
+  const { data: audit } = useApi<AuditEntry[]>("audit");
+
+  return (
     <>
       <Card>
-        <CardHeader title="修改密码" desc="修改后所有设备上的登录都会失效" />
-        <form onSubmit={submit} className="space-y-4 px-5 pb-5">
-          <Field label="当前密码">
-            <Input type="password" autoComplete="current-password" value={old} onChange={(e) => setOld(e.target.value)} />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="新密码" hint="至少 10 位">
-              <Input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-            </Field>
-            <Field label="再输入一次">
-              <Input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-            </Field>
-          </div>
-          {err && <p className="text-[13px] text-bad">{err}</p>}
-          <div className="flex justify-end">
-            <Button type="submit" variant="primary" loading={busy} disabled={!old || !pw}>
-              修改密码
-            </Button>
-          </div>
-        </form>
+        <div className="flex items-center justify-between gap-3 px-5 py-4">
+          <h3 className="text-[13px] font-medium text-fg">修改密码</h3>
+          <Button size="sm" onClick={() => setPwOpen(true)}>
+            修改密码
+          </Button>
+        </div>
       </Card>
+      <PasswordDialog open={pwOpen} onOpenChange={setPwOpen} />
 
       <Card>
         <CardHeader title="操作记录" desc="最近 200 条" />

@@ -68,7 +68,6 @@ export default function Keys() {
     <>
       <PageHeader
         title="订阅 Key"
-        desc="每个 Key 是一条独立的订阅链接，可以单独限流量、设到期时间"
         action={
           <Button variant="primary" onClick={() => setEditing("new")}>
             <Plus className="h-4 w-4" /> 新建 Key
@@ -157,7 +156,7 @@ export default function Keys() {
         open={confirm?.kind === "rotate"}
         onOpenChange={(o) => !o && setConfirm(null)}
         title={`重置「${confirm?.key.name}」的链接？`}
-        desc="会生成新的订阅链接和节点密码，旧链接立即失效。适合链接泄露时使用，设备需要重新导入。"
+        desc="会生成新的订阅链接和节点密码，旧链接立即失效，设备需要重新导入。"
         confirmText="重置"
         onConfirm={async () => {
           try {
