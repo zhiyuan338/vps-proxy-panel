@@ -1,0 +1,171 @@
+# vps-proxy-panel
+
+[中文](#中文) · [English](#english)
+
+一个文件搞定的 VPS 代理面板：面板、订阅、代理核心都在同一个 Go 程序（`vpsp`）里，一行命令部署。
+A single-binary proxy panel for your VPS: web panel, subscriptions and the proxy core in one Go program (`vpsp`), deployed with one command.
+
+---
+
+## 中文
+
+### 功能
+
+- **5 个预置节点**：VLESS Reality（Vision）、Hysteria2、TUIC v5、AnyTLS、VMess-WS。可在面板里启停、改端口；订阅里的节点顺序固定不变
+- **订阅 Key**：每个设备 / 每个人一条链接，可设每月流量上限和到期时间，可停用、重置链接、删除
+- **流量统计**：按 Key 统计、每日流量图、每月流量总池，每月按设定日期自动清零，超额自动停用、清零后自动恢复
+- **在线设备**：按 Key 和来源 IP 查看当前连接
+- **订阅格式自动识别**：Clash / mihomo（YAML）、sing-box（JSON）、Shadowrocket / v2rayN 等（base64），带已用/剩余流量信息；面板里可扫码或一键导入
+- **证书**：自动申请并续期 Let's Encrypt IP 证书（不需要域名），失败时自动回退自签证书
+- **安全**：随机端口 + 随机路径，登录失败限速，防 CSRF
+- **界面**：深色 / 浅色自动切换，电脑和手机都好用
+- **轻量**：空闲约 50MB 内存，512MB 内存的小机器也能跑
+
+### 安装
+
+用 root 登录一台全新的 Debian 12/13 或 Ubuntu 22.04/24.04（amd64 / arm64），执行：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+```
+
+安装过程：
+
+1. 检查系统，下载程序并校验 sha256
+2. 询问是否做网络优化（BBR、缓冲调优；内存小于 1GB 时加 1GB swap），默认是
+3. 如果服务器已配置 SSH 公钥，询问是否关闭 SSH 密码登录，默认否
+4. **在命令行设置管理员密码**（输入两次，至少 10 位）
+5. 申请证书（需要 80 端口能从外网访问），生成节点和一个默认 Key，启动服务
+6. 打印**面板地址**、订阅地址和需要放行的端口
+
+> 云服务商有安全组 / 防火墙的，记得放行安装结束时列出的端口和 80/tcp。
+
+### 登录
+
+- 打开安装结束时打印的「面板地址」（形如 `https://IP:端口/随机路径/`），输入安装时设置的密码
+- 忘了地址：在服务器上运行 `vpsp info`
+- 忘了密码：在服务器上运行 `vpsp passwd`
+- 证书还没申请成功时浏览器会提示不安全，选择继续访问即可（每 6 小时自动重试）
+
+### 升级 / 卸载
+
+再执行一次安装命令就是升级，数据全部保留。卸载：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh) uninstall
+```
+
+卸载时会询问是否删除数据，默认保留。
+
+### 无人值守安装
+
+```bash
+VPSP_ADMIN_PASSWORD='你的密码' VPSP_TUNE=yes VPSP_SSH_HARDEN=no \
+  bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+```
+
+其他变量：`VPSP_HOST`（公网 IP，默认自动检测）、`VPSP_VERSION`（如 `v0.1.0`）、`VPSP_SKIP_CERT=yes`（只用自签证书）。
+
+### 服务器上的命令
+
+| 命令 | 作用 |
+|---|---|
+| `vpsp info` | 查看面板地址、订阅地址、节点端口 |
+| `vpsp passwd` | 重设管理员密码（会退出所有已登录的会话） |
+| `vpsp ports` | 列出需要放行的端口 |
+| `systemctl status vpsp` / `journalctl -u vpsp -f` | 服务状态 / 日志 |
+
+数据都在 `/var/lib/vpsp`，备份这个目录即可。
+
+### 开发
+
+需要 Go 1.27+ 和 Node 22+。
+
+```bash
+make web         # 构建前端（嵌入到程序里）
+make test        # 单元测试；VPSP_NET_TEST=1 make test 额外跑真实流量端到端测试
+make linux       # 交叉编译 dist/vpsp-linux-{amd64,arm64}
+scripts/dev.sh   # 本地预览 http://127.0.0.1:8765/panel/（密码 localtest-password）
+```
+
+提交前用 gitleaks 扫描密钥：`git config core.hooksPath .githooks`。推送 `v*` 标签后 GitHub Actions 自动发布。
+接手开发请先读 [HANDOFF.md](HANDOFF.md)。
+
+---
+
+## English
+
+### Features
+
+- **5 preset nodes**: VLESS Reality (Vision), Hysteria2, TUIC v5, AnyTLS, VMess-WS. Toggle them or change ports in the panel; node order in subscriptions never changes
+- **Subscription keys**: one link per device or person, with optional monthly traffic limit and expiry date; disable, rotate or delete at any time
+- **Traffic accounting**: per-key usage, daily chart, monthly server-wide pool, automatic monthly reset on a chosen day; over-limit keys are paused and restored after the reset
+- **Online devices**: open connections grouped by key and source IP
+- **Auto-detected subscription format**: Clash / mihomo (YAML), sing-box (JSON), Shadowrocket / v2rayN etc. (base64), with usage headers; QR code and one-tap import in the panel
+- **Certificates**: Let's Encrypt IP certificate issued and renewed automatically (no domain needed), falls back to self-signed
+- **Security**: random port + random path, login rate limiting, CSRF protection
+- **UI**: automatic dark / light theme, works on desktop and phone (Chinese interface)
+- **Lightweight**: about 50 MB RAM when idle; runs on 512 MB VPSes
+
+### Install
+
+As root on a fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 / arm64):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+```
+
+The installer checks the OS, downloads the binary and verifies its sha256, optionally tunes the network (BBR, buffers, swap on small machines) and disables SSH password login (only if an SSH key is present), **asks you to set the admin password on the command line**, requests the certificate (port 80 must be reachable), and prints the panel URL, subscription URL and the ports to open.
+
+> If your cloud provider has a security group / firewall, open the listed ports and 80/tcp.
+
+### Log in
+
+- Open the panel URL printed at the end of the install (`https://IP:port/random-path/`) and enter the password you set
+- Lost the URL: run `vpsp info` on the server
+- Forgot the password: run `vpsp passwd` on the server
+- Until the certificate is issued the browser shows a warning; continue anyway (it retries every 6 hours)
+
+### Upgrade / uninstall
+
+Run the install command again to upgrade; all data is kept. To uninstall, append `uninstall` to the command. You will be asked whether to delete the data (default: keep).
+
+### Unattended install
+
+```bash
+VPSP_ADMIN_PASSWORD='your-password' VPSP_TUNE=yes VPSP_SSH_HARDEN=no \
+  bash <(curl -fsSL https://raw.githubusercontent.com/zhiyuan338/vps-proxy-panel/main/scripts/install.sh)
+```
+
+Other variables: `VPSP_HOST` (public IP, auto-detected by default), `VPSP_VERSION` (e.g. `v0.1.0`), `VPSP_SKIP_CERT=yes` (self-signed only).
+
+### Server commands
+
+| Command | Purpose |
+|---|---|
+| `vpsp info` | Show panel URL, subscription URLs, node ports |
+| `vpsp passwd` | Reset the admin password (logs out all sessions) |
+| `vpsp ports` | List ports to open in the firewall |
+| `systemctl status vpsp` / `journalctl -u vpsp -f` | Service status / logs |
+
+All data lives in `/var/lib/vpsp`; back up that directory.
+
+### Development
+
+Requires Go 1.27+ and Node 22+.
+
+```bash
+make web         # build the frontend (embedded into the binary)
+make test        # unit tests; VPSP_NET_TEST=1 make test also runs a real-traffic end-to-end test
+make linux       # cross-compile dist/vpsp-linux-{amd64,arm64}
+scripts/dev.sh   # local preview at http://127.0.0.1:8765/panel/ (password localtest-password)
+```
+
+Secrets are scanned with gitleaks before each commit: `git config core.hooksPath .githooks`. Pushing a `v*` tag publishes a release via GitHub Actions.
+New maintainers: start with [HANDOFF.md](HANDOFF.md).
+
+---
+
+## License
+
+GPL-3.0. The proxy core is [sing-box](https://github.com/SagerNet/sing-box) (GPL-3.0-or-later); this project is not affiliated with it.

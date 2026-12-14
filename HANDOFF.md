@@ -1,0 +1,115 @@
+# 交接文档 / Handoff
+
+> 给接手这个项目的开发者（或 AI 助手）。读完这一份就能继续开发、测试和发布。
+> 最后更新：2026-12-14，版本 v0.1.0。
+
+## 1. 项目是什么
+
+`vps-proxy-panel`（命令名 `vpsp`）：一个 Go 单文件程序，在一台 VPS 上同时提供
+
+- **代理服务**：进程内嵌 sing-box 1.14.9（作为 Go 库，不是外部进程），5 个固定节点：VLESS Reality Vision / Hysteria2 / TUIC v5 / AnyTLS / VMess-WS
+- **订阅服务**：按客户端 User-Agent 输出 Clash(mihomo) YAML、sing-box JSON 或 base64 链接
+- **管理面板**：React 前端打包后用 `go:embed` 嵌进二进制
+
+用一行 `curl | bash` 在全新 Debian/Ubuntu 上部署（`scripts/install.sh`）。
+
+### 使用者与范围（已和用户确认过，不要擅自扩大）
+
+- 一个管理员，给家人朋友发「订阅 Key」。**没有**注册、支付、用户自助页、Telegram 通知、备份恢复、在线升级、多服务器管理。
+- 每台 VPS 独立安装一套。
+- 证书只用 Let's Encrypt **IP 证书**（短期证书 profile `shortlived`，约 6 天有效），不支持域名。
+- 管理员密码**必须在安装时由用户在命令行输入**（输两次，至少 10 位），不允许随机生成或打印到屏幕。忘记密码用 `vpsp passwd`。
+- 面板入口：随机端口 + 随机路径；订阅走同端口的另一个随机路径；其他路径一律 404。
+- 界面：简洁现代风格（参考 Vercel / Linear），深浅色跟随系统可切换，电脑和手机都要好用。中文界面。
+
+## 2. 目录结构
+
+```
+cmd/vpsp/            命令行入口：run / init / info / passwd / ports / version / demo
+internal/app/        业务编排：设置、Key 增删改、节点修改、流量结算、月度清零、在线设备
+internal/core/       sing-box 配置生成（config.go）、进程内启动/热替换（core.go）、按用户计流量的 tracker（tracker.go）
+internal/store/      SQLite（modernc.org/sqlite，纯 Go，可 CGO_ENABLED=0 交叉编译）
+internal/traffic/    纯函数：上限/到期/总池判断、计费周期计算（便于单测）
+internal/sub/        订阅生成（链接 / Clash / sing-box），Clash 模板在 templates/
+internal/cert/       lego 申请 IP 证书（HTTP-01，占用 80 端口），失败回退自签
+internal/sys/        CPU/内存/磁盘/网速采集（gopsutil）
+internal/web/        HTTP 服务、登录会话、限速、REST API、订阅接口
+web/                 前端：Vite + React 19 + TypeScript + Tailwind v4 + Radix + Recharts
+web/embed.go         把 web/dist 嵌入二进制（package webui）
+scripts/install.sh   一键安装 / 升级 / 卸载
+scripts/dev.sh       本地预览（演示数据）
+.github/workflows/   ci.yml（测试 + 交叉编译），release.yml（打 v* 标签自动发布）
+```
+
+## 3. 关键设计（改代码前必读）
+
+### 3.1 代理核心
+- `core.BuildConfig` 从数据库生成服务端 JSON → `json.UnmarshalExtendedContext[option.Options]` → `box.New` → `Start`。
+- 配置变化时 `Core.Apply` 关闭旧实例再启动新实例（约 1 秒断流）；新配置启动失败会自动恢复上一份能用的配置。配置字节相同时 `Apply` 不做任何事。
+- 每个 Key 在每个入站里是一个用户，用户名 `k<id>`。被停用/超额/到期的 Key 不写进配置。没有可用 Key 时不生成入站。
+- 服务端路由：先 `resolve` 再拒绝私有 IP（防止客户端访问服务器内网/本机）。
+- 节点顺序由 `nodes.sort` 固定（Reality→Hy2→TUIC→AnyTLS→VMess）。**用户明确要求订阅里的节点顺序永不变化**（旧方案 s-ui 会打乱顺序，这是重做的原因之一）。
+- Hy2/TUIC/AnyTLS 使用面板同一张证书；证书是自签时，订阅里自动加 insecure。sing-box 会监视证书文件，续期后无需重启。
+
+### 3.2 流量统计
+- `core.Tracker` 实现 sing-box 的 `adapter.ConnectionTracker`，用 `bufio.NewInt64CounterConn` 按用户计数，同时记录打开的连接（来源 IP、入站）用于「在线设备」。Tracker 跨 box 实例复用。
+- `App.Tick` 每 30 秒：把内存计数写入 `keys.up/down` 和 `traffic_daily` → 检查月度清零 → `Evaluate`（上限/到期/总池）→ 状态有变化才重建配置。
+- 已删除 Key 的流量记到 `key_id=0`，保证总池统计不丢。
+- 计费周期：每月 `reset_day`（1–28）00:00，时区 Asia/Shanghai。总池用量 = 本周期 `traffic_daily` 之和。
+- `blocked` 字段是自动状态（`limit`/`expired`/`pool`），`enabled` 是手动开关，两者独立。清零后超额状态自动恢复，手动停用不恢复。
+
+### 3.3 Web / 安全
+- 会话：随机 token 存 SQLite，Cookie `HttpOnly + Secure + SameSite=Strict`，7 天。
+- 所有非 GET 的 API 必须带请求头 `X-VPSP: 1`（防 CSRF）。
+- 登录失败：同 IP 10 分钟内 5 次即锁定。
+- 面板路径、订阅路径在启动时读取，修改后需要重启服务（目前界面里不提供修改）。
+- 订阅响应头带 `Subscription-Userinfo`（Key 没设上限时 total 用总池）。
+
+### 3.4 数据
+- 全部在 `/var/lib/vpsp/`：`vpsp.db`（settings / nodes / keys / traffic_daily / sessions / audit）和 `cert/`。
+- settings 键名见 `internal/app/app.go` 顶部常量。
+
+## 4. 开发与测试
+
+需要 Go 1.27+、Node 22+。构建标签固定为 `with_quic,with_utls,badlinkname,tfogo_checklinkname0`，链接参数 `-checklinkname=0`（sing-box 要求），都写在 `Makefile` 里。
+
+```bash
+make web            # 构建前端到 web/dist（必须先做，否则面板显示 "frontend not built"）
+make test           # 全部单测（测试额外加了 with_clash_api 标签，用于校验 sing-box 客户端配置）
+VPSP_NET_TEST=1 make test   # 加上真实流量端到端测试：本机起服务端 + 用订阅生成的客户端配置逐个节点访问 gstatic（需要联网）
+make build          # 本机二进制 dist/vpsp
+make linux          # dist/vpsp-linux-amd64、dist/vpsp-linux-arm64
+scripts/dev.sh      # http://127.0.0.1:8765/panel/ ，密码 localtest-password，每次启动都是全新演示数据
+```
+
+前端改完必须重新构建并重启 Go 程序才能看到（界面是嵌进二进制的）。
+
+已有测试覆盖：配置生成并在 sing-box 中真实启动、坏配置自动回滚、上限/到期/总池/月度清零、删除 Key 的流量归属、登录/限速/CSRF/路由 404、三种订阅格式（Clash YAML 解析、sing-box 客户端配置能被 sing-box 加载）、端到端真实流量。
+
+### 安装脚本测试
+在 Docker（Debian 13 / Ubuntu 24.04）里用假的 `systemctl` 跑过：全新安装、面板/订阅/登录、重复执行升级、卸载保留数据。环境变量：`VPSP_BINARY`（用本地二进制）、`VPSP_SKIP_CERT=yes`、`VPSP_ADMIN_PASSWORD`、`VPSP_HOST`、`VPSP_TUNE`、`VPSP_SSH_HARDEN`、`VPSP_VERSION`。
+
+## 5. 发布
+
+1. 改代码，`make web && make test` 通过。
+2. 提交（仓库有 gitleaks pre-commit hook：`git config core.hooksPath .githooks`，需要 `brew install gitleaks`；**不得绕过或关闭密钥扫描**）。
+3. `git tag vX.Y.Z && git push origin vX.Y.Z` → GitHub Actions 自动测试、编译 amd64/arm64、生成 `SHA256SUMS` 并创建 Release。
+4. 用户在服务器上重新执行安装命令即升级。
+
+## 6. 还没做 / 没验证的
+
+- **没有在真实 VPS 上跑过**（用户要求暂缓）。未验证：真实申请 Let's Encrypt IP 证书、真实 systemd 下运行、ufw/firewalld 放行、BBR/swap、SSH 加固。第一次上真机时重点看这几项。
+- 只支持 IPv4 公网地址（安装时检测 IPv4）。
+- 面板端口/路径装好后不能在界面里改（改数据库 settings 后重启可以）。
+- 日志页依赖 `journalctl -u vpsp`。
+
+## 7. 协作约定（用户的偏好）
+
+- Python 相关一律用 `uv run python`，不要直接用系统 `python3`/`pip`。
+- 禁止把 API Key、Token、密码、私钥、真实凭据提交到 Git；提交前必须过 gitleaks，不得修改或绕过扫描 hook。
+- 界面文案用简洁中文；用户不喜欢多余的说明文字（已按要求删掉节点页标题下的说明、弹窗底部分割线等）。
+- 用户的另一台旧服务器（NJ）用的是另一套方案（s-ui），与本仓库无关，**不要去改动**。
+
+## 8. 许可证
+
+GPL-3.0。sing-box 是 GPL-3.0-or-later，且其许可证附加条款要求衍生作品不得使用 sing-box 的名称或暗示与其有关联——项目名和界面里不要用 sing-box 当品牌，只能在说明里注明「代理核心使用 sing-box」。

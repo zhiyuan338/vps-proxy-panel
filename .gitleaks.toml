@@ -1,0 +1,8 @@
+# Uses gitleaks' default rules. The only allowlisted strings are the local
+# development password used by scripts/dev.sh and tests.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "local development fixtures"
+regexes = ['''localtest-password''', '''correct horse battery''']

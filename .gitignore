@@ -1,0 +1,7 @@
+/dist/
+/dev-data/
+.DS_Store
+*.db
+*.db-wal
+*.db-shm
+.env
