@@ -56,7 +56,9 @@ func DetectFormat(explicit, userAgent string) string {
 
 // Params is what every format needs.
 type Params struct {
-	Host     string // public IP of the server
+	Host     string // original endpoint and TLS verification identity
+	IPv6     string // optional second endpoint, never used as the certificate name
+	onlyV6   bool
 	Label    string // prefix for node names, e.g. "VPS"
 	Insecure bool   // certificate is self-signed
 	Nodes    []store.Node
@@ -66,7 +68,27 @@ type Params struct {
 type node struct {
 	store.Node
 	name  string
+	host  string
 	extra core.NodeExtra
+}
+
+// SelectStack filters a per-request copy. Never accept a server address from a URL.
+func (p *Params) SelectStack(stack string) bool {
+	switch strings.ToLower(stack) {
+	case "", "dual":
+		return true
+	case "ipv4":
+		p.IPv6 = ""
+		return net.ParseIP(p.Host).To4() != nil
+	case "ipv6":
+		if p.IPv6 == "" {
+			return strings.Contains(p.Host, ":")
+		}
+		p.onlyV6 = true
+		return true
+	default:
+		return false
+	}
 }
 
 func (p Params) nodes() []node {
@@ -79,7 +101,19 @@ func (p Params) nodes() []node {
 		if p.Label != "" {
 			name = p.Label + "-" + n.Name
 		}
-		out = append(out, node{Node: n, name: name, extra: core.ParseExtra(n)})
+		out = append(out, node{Node: n, name: name, host: p.Host, extra: core.ParseExtra(n)})
+	}
+	// Append a second block so existing names, positions and default stay intact.
+	if p.IPv6 != "" {
+		start := len(out)
+		for _, n := range out {
+			n.host = p.IPv6
+			n.name += "-v6"
+			out = append(out, n)
+		}
+		if p.onlyV6 {
+			return out[start:]
+		}
 	}
 	return out
 }
@@ -92,7 +126,7 @@ func Links(p Params) []string {
 	for _, n := range p.nodes() {
 		k := p.Key.ForNode(n.ID)
 		frag := "#" + url.PathEscape(n.name)
-		hp := hostPort(p.Host, n.Port)
+		hp := hostPort(n.host, n.Port)
 		q := url.Values{}
 		switch n.ID {
 		case core.NodeReality:
@@ -128,7 +162,7 @@ func Links(p Params) []string {
 			out = append(out, "anytls://"+url.User(k.Password).String()+"@"+hp+"?"+q.Encode()+frag)
 		case core.NodeVMessWS:
 			v := map[string]string{
-				"v": "2", "ps": n.name, "add": p.Host, "port": strconv.Itoa(n.Port), "id": k.UUID,
+				"v": "2", "ps": n.name, "add": n.host, "port": strconv.Itoa(n.Port), "id": k.UUID,
 				"aid": "0", "scy": "auto", "net": "ws", "type": "none", "host": "", "path": n.extra.Path, "tls": "",
 			}
 			b, _ := json.Marshal(v)
@@ -192,7 +226,7 @@ func Clash(p Params) ([]byte, error) {
 	zero := 0
 	for _, n := range p.nodes() {
 		k := p.Key.ForNode(n.ID)
-		c := clashProxy{Name: n.name, Server: p.Host, Port: n.Port}
+		c := clashProxy{Name: n.name, Server: n.host, Port: n.Port}
 		switch n.ID {
 		case core.NodeReality:
 			c.Type, c.UUID, c.Network, c.TLS, c.UDP, c.Flow = "vless", k.UUID, "tcp", true, true, "xtls-rprx-vision"
@@ -231,7 +265,12 @@ func Clash(p Params) ([]byte, error) {
 		return nil, err
 	}
 	var b strings.Builder
-	b.WriteString(clashHead)
+	head := clashHead
+	if p.IPv6 != "" || strings.Contains(p.Host, ":") {
+		// Allow dialing IPv6 literals without changing DNS AAAA or routing policy.
+		head = strings.Replace(head, "\nipv6: false\n", "\nipv6: true\n", 1)
+	}
+	b.WriteString(head)
 	b.WriteString("\n")
 	if len(proxies) == 0 {
 		b.WriteString("proxies: []\n")
@@ -254,7 +293,7 @@ func SingBox(p Params) ([]byte, error) {
 	var names []string
 	for _, n := range p.nodes() {
 		k := p.Key.ForNode(n.ID)
-		o := obj{"tag": n.name, "server": p.Host, "server_port": n.Port}
+		o := obj{"tag": n.name, "server": n.host, "server_port": n.Port}
 		tlsCert := obj{"enabled": true, "server_name": p.Host}
 		if p.Insecure {
 			tlsCert["insecure"] = true

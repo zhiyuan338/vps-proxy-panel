@@ -163,3 +163,51 @@ func TestUpdateAPI(t *testing.T) {
 		t.Fatal("auto update should be off")
 	}
 }
+
+func TestPhoneRefreshSameURL(t *testing.T) {
+	ts, a, c := setup(t)
+	k, err := a.Store.Key(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := strings.Replace(a.SubURL(k), a.BaseURL(), ts.URL, 1)
+	t.Setenv("VPSP_IPV6", "off")
+	h := map[string]string{"User-Agent": "Shadowrocket/2070"}
+	res, old := do(t, c, "GET", link, "", h)
+	meta := res.Header.Get("Subscription-Userinfo")
+	t.Setenv("VPSP_IPV6", "2001:db8::17")
+	for _, tc := range []struct {
+		query string
+		n     int
+		// VMess encodes the address inside a second Base64 layer.
+		literalV6 int
+	}{
+		{"", 10, 4}, {"?stack=dual", 10, 4}, {"?stack=ipv6", 5, 4}, {"?stack=ipv4", 5, 0},
+	} {
+		res, b := do(t, c, "GET", link+tc.query, "", h)
+		raw, err := base64.StdEncoding.DecodeString(b)
+		if err != nil || res.StatusCode != 200 || strings.Count(string(raw), "://") != tc.n ||
+			strings.Count(string(raw), "[2001:db8::17]") != tc.literalV6 || res.Header.Get("Subscription-Userinfo") != meta {
+			t.Fatalf("bad phone response for %q", tc.query)
+		}
+		if tc.query == "?stack=ipv4" && b != old {
+			t.Fatal("IPv4 subscription changed")
+		}
+	}
+	for _, ua := range []string{"Stash/2", "Clash/1", "SFI/1.14"} {
+		res, b := do(t, c, "GET", link, "", map[string]string{"User-Agent": ua})
+		if res.StatusCode != 200 || strings.Count(b, "2001:db8::17") != 5 || !strings.Contains(b, "VMess-WS-v6") {
+			t.Fatalf("missing nodes for %s", ua)
+		}
+	}
+	if res, _ := do(t, c, "GET", link+"?stack=invalid", "", h); res.StatusCode != 400 {
+		t.Fatal("invalid family")
+	}
+	k.Enabled = false
+	if err := a.Store.UpdateKey(k); err != nil {
+		t.Fatal(err)
+	}
+	if _, b := do(t, c, "GET", link, "", h); b != "" {
+		t.Fatal("disabled key has nodes")
+	}
+}

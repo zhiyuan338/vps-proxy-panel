@@ -50,6 +50,14 @@ bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/
 - 忘了密码：在服务器上运行 `vpsp passwd`
 - 证书还没申请成功时浏览器会提示不安全，选择继续访问即可（每 6 小时自动重试）
 
+### 手机刷新双栈订阅
+
+从 v0.1.3 起，在手机上刷新现有订阅即可。Linux 会在服务器配置的 IPv4 所在网卡上查找公网 IPv6，优先选择永久地址。五种协议都启用时，前五个节点保持原名和顺序，后五个同序追加 `-v6`。同一协议两种入口共用端口、凭据和流量额度。面板仍管理五种协议，停用一种会同时移除两种入口。
+
+Clash、sing-box 和 Base64 订阅均支持。原链接与 `?stack=dual` 等效。没有可用 IPv6 时保留原列表。仅需一组时追加 `?stack=ipv4` 或 `?stack=ipv6`，已有查询参数时用 `&stack=ipv4` 等。指定不可用的地址族会返回 HTTP 400。
+
+请确保 IPv6 防火墙允许现有节点的 TCP / UDP 端口。地址检测不验证公网可达性。可在服务环境变量中设置 `VPSP_IPV6=off` 关闭自动追加，或指定本机的固定公网 IPv6 地址（不带方括号）。证书校验仍使用原主机身份。客户端所在网络也需要 IPv6 才能连接 `-v6` 节点。
+
 ### 更新 / 卸载
 
 默认每天凌晨 4 点自动更新到最新版本（更新时代理中断几秒）。也可以在面板「设置 → 常规 → 版本更新」里检查更新、立即更新或关闭自动更新，或在服务器上运行 `vpsp update`。再执行一次安装命令同样会升级，数据全部保留。
@@ -115,6 +123,12 @@ scripts/dev.sh   # 本地预览 http://127.0.0.1:8765/panel/（密码 localtest-
 - **UI**: automatic dark / light theme, works on desktop and phone (Chinese interface)
 - **Automatic updates**: installs new releases daily at 04:00 (Beijing time); check and update from the panel any time
 - **Lightweight**: about 50 MB RAM when idle; runs on 512 MB VPSes
+
+### Dual-stack subscriptions
+
+From v0.1.3, refresh the same URL in Clash, sing-box or a Base64 client. On Linux the panel looks for a public IPv6 address on the configured IPv4 interface and prefers permanent addresses. It appends a `-v6` copy of each enabled node in the original order. Ports, credentials, TLS identities and quotas stay the same. With no suitable address the original list is unchanged.
+
+The default is `stack=dual`. Use `?stack=ipv4` or `?stack=ipv6` for one family (use `&` after another parameter). An unavailable family returns HTTP 400. Set the service environment variable `VPSP_IPV6` to `off` or a fixed public IPv6 literal without brackets to override discovery. Check IPv6 firewall rules and client connectivity separately.
 
 ### Install
 

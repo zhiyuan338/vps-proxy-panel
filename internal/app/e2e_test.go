@@ -43,6 +43,8 @@ func TestProxyEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Use both loopback families with the same listeners and credentials.
+	p.IPv6 = "::1"
 	body, err := sub.SingBox(p)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +52,9 @@ func TestProxyEndToEnd(t *testing.T) {
 	var client struct {
 		Outbounds []map[string]any `json:"outbounds"`
 	}
-	json.Unmarshal(body, &client)
+	if err := json.Unmarshal(body, &client); err != nil || len(client.Outbounds) != 13 {
+		t.Fatal("expected ten nodes, two groups and direct")
+	}
 
 	for _, ob := range client.Outbounds {
 		tag, _ := ob["tag"].(string)
@@ -91,8 +95,6 @@ func runClient(t *testing.T, outbound map[string]any) int {
 		ob[k] = v
 	}
 	ob["tag"] = "node"
-	// The test server has no public IP: point the client at localhost.
-	ob["server"] = "127.0.0.1"
 	cfg := map[string]any{
 		"log":       map[string]any{"level": "error"},
 		"inbounds":  []any{map[string]any{"type": "mixed", "listen": "127.0.0.1", "listen_port": port}},

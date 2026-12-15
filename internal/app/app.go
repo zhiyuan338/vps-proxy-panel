@@ -338,8 +338,10 @@ func (a *App) SubParams(k store.Key) (sub.Params, error) {
 	if err != nil {
 		return sub.Params{}, err
 	}
+	host := a.Host()
 	return sub.Params{
-		Host:     a.Host(),
+		Host:     host,
+		IPv6:     subscriptionIPv6(host),
 		Label:    a.Label(),
 		Insecure: a.Cert.Meta().Mode != cert.ModeACME,
 		Nodes:    nodes,

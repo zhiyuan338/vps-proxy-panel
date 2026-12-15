@@ -53,6 +53,7 @@ scripts/dev.sh       本地预览（演示数据）
 - 每个 Key 在每个入站里是一个用户，用户名 `k<id>`。被停用/超额/到期的 Key 不写进配置。没有可用 Key 时不生成入站。
 - 服务端路由：先 `resolve` 再拒绝私有 IP（防止客户端访问服务器内网/本机）。
 - 节点顺序由 `nodes.sort` 固定（Reality→Hy2→TUIC→AnyTLS→VMess）。**用户明确要求订阅里的节点顺序永不变化**（旧方案 s-ui 会打乱顺序，这是重做的原因之一）。
+- v0.1.3 起由 `internal/app/ipv6_linux.go` 识别同网卡公网 IPv6。三种订阅共用 `sub.Params.nodes`，先发原节点再追加同序的 `-v6`。只改客户端拨号地址，TLS 校验名、协议 ID 和凭据沿用原值。不要把 IPv6 副本写入数据库或重复创建服务端监听。
 - Hy2/TUIC/AnyTLS 使用面板同一张证书；证书是自签时，订阅里自动加 insecure。sing-box 会监视证书文件，续期后无需重启。
 
 ### 3.2 流量统计

@@ -469,6 +469,10 @@ func (s *Server) subscription(w http.ResponseWriter, r *http.Request) {
 	if !k.Active() {
 		p.Nodes = nil // keeps the profile loadable, but empty
 	}
+	if !p.SelectStack(r.URL.Query().Get("stack")) {
+		http.Error(w, "invalid or unavailable address family", http.StatusBadRequest)
+		return
+	}
 	format := sub.DetectFormat(r.URL.Query().Get("format"), r.UserAgent())
 	body, ctype, ext, err := sub.Render(format, p)
 	if err != nil {
