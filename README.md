@@ -56,6 +56,12 @@ bash <(curl -fsSL https://github.com/zhiyuan338/vps-proxy-panel/releases/latest/
 
 Clash、sing-box 和 Base64 订阅均支持。原链接与 `?stack=dual` 等效。没有可用 IPv6 时保留原列表。仅需一组时追加 `?stack=ipv4` 或 `?stack=ipv6`，已有查询参数时用 `&stack=ipv4` 等。指定不可用的地址族会返回 HTTP 400。
 
+### 订阅分流
+
+刷新原订阅后，在 Clash 中选择规则模式。Anthropic 域名和[官方入口网段](https://platform.claude.com/docs/en/api/ip-addresses)优先匹配 `Anthropic` 组，默认跟随 `Proxy`，也可以手动选择 `REJECT`。sing-box 对同一组域名和网段优先使用代理，并通过代理解析对应域名。没有启用节点时，两种配置均拒绝这些目标。原有国内直连和其他流量的默认策略保持不变。
+
+Clash DNS 监听 `127.0.0.1:1053`。Clash 地理数据库和 sing-box 规则集设置为每 24 小时更新，实际刷新时间取决于客户端。修改显式域名和网段时更新 `internal/sub/anthropic.go`，运行 `VPSP_NET_TEST=1 make test` 检查公开规则文件和本地代理。Base64 分享链接只包含节点。关闭客户端后，系统直连仍需主机侧防火墙保护。
+
 请确保 IPv6 防火墙允许现有节点的 TCP / UDP 端口。地址检测不验证公网可达性。可在服务环境变量中设置 `VPSP_IPV6=off` 关闭自动追加，或指定本机的固定公网 IPv6 地址（不带方括号）。证书校验仍使用原主机身份。客户端所在网络也需要 IPv6 才能连接 `-v6` 节点。
 
 ### 更新 / 卸载
@@ -127,6 +133,10 @@ scripts/dev.sh   # 本地预览 http://127.0.0.1:8765/panel/（密码 localtest-
 ### Dual-stack subscriptions
 
 From v0.1.3, refresh the same URL in Clash, sing-box or a Base64 client. On Linux the panel looks for a public IPv6 address on the configured IPv4 interface and prefers permanent addresses. It appends a `-v6` copy of each enabled node in the original order. Ports, credentials, TLS identities and quotas stay the same. With no suitable address the original list is unchanged.
+
+### Subscription routing
+
+Refresh the existing subscription and select Rule mode in Clash. The Anthropic group follows Proxy by default or can be set to REJECT. Clash and sing-box prioritize service domains and [published ingress ranges](https://platform.claude.com/docs/en/api/ip-addresses) ahead of regional rules. Both reject these destinations when no nodes are enabled. Clash DNS listens on `127.0.0.1:1053`. Clients are configured to refresh routing data daily. Base64 links carry nodes only. Protection while the client is off requires a separate host firewall.
 
 The default is `stack=dual`. Use `?stack=ipv4` or `?stack=ipv6` for one family (use `&` after another parameter). An unavailable family returns HTTP 400. Set the service environment variable `VPSP_IPV6` to `off` or a fixed public IPv6 literal without brackets to override discovery. Check IPv6 firewall rules and client connectivity separately.
 

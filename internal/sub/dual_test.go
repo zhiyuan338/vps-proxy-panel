@@ -48,7 +48,7 @@ func TestDualSubscriptions(t *testing.T) {
 		Proxies []clashProxy
 		Groups  []clashGroup `yaml:"proxy-groups"`
 	}
-	if yaml.Unmarshal(y, &doc) != nil || !doc.IPv6 || len(doc.Proxies) != 10 || len(doc.Groups) != 2 {
+	if yaml.Unmarshal(y, &doc) != nil || !doc.IPv6 || len(doc.Proxies) != 10 || len(doc.Groups) != 3 {
 		t.Fatal("dual Clash profile")
 	}
 	b, err := SingBox(p)

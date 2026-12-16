@@ -109,9 +109,12 @@ func TestClashYAML(t *testing.T) {
 }
 
 func TestSingBoxClientConfigIsValid(t *testing.T) {
-	for _, insecure := range []bool{false, true} {
+	for _, variant := range []string{"default", "insecure", "inactive"} {
 		p := params(t)
-		p.Insecure = insecure
+		p.Insecure = variant == "insecure"
+		if variant == "inactive" {
+			p.Nodes = nil
+		}
 		body, err := SingBox(p)
 		if err != nil {
 			t.Fatal(err)

@@ -212,12 +212,13 @@ type clashProxy struct {
 }
 
 type clashGroup struct {
-	Name      string   `yaml:"name"`
-	Type      string   `yaml:"type"`
-	Proxies   []string `yaml:"proxies"`
-	URL       string   `yaml:"url,omitempty"`
-	Interval  int      `yaml:"interval,omitempty"`
-	Tolerance int      `yaml:"tolerance,omitempty"`
+	EmptyFallback string   `yaml:"empty-fallback,omitempty"`
+	Name          string   `yaml:"name"`
+	Type          string   `yaml:"type"`
+	Proxies       []string `yaml:"proxies"`
+	URL           string   `yaml:"url,omitempty"`
+	Interval      int      `yaml:"interval,omitempty"`
+	Tolerance     int      `yaml:"tolerance,omitempty"`
 }
 
 func Clash(p Params) ([]byte, error) {
@@ -248,13 +249,16 @@ func Clash(p Params) ([]byte, error) {
 		proxies = append(proxies, c)
 		names = append(names, n.name)
 	}
+	anthropic := []string{"Proxy", "REJECT"}
 	if len(proxies) == 0 {
 		// Clients reject a config whose group is empty; DIRECT keeps it loadable.
 		names = []string{"DIRECT"}
+		anthropic = []string{"REJECT"}
 	}
 	groups := []clashGroup{
 		{Name: "Proxy", Type: "select", Proxies: append(append([]string{}, names...), "Auto")},
 		{Name: "Auto", Type: "url-test", Proxies: names, URL: "https://www.gstatic.com/generate_204", Interval: 300, Tolerance: 50},
+		{Name: "Anthropic", Type: "select", Proxies: anthropic, EmptyFallback: "REJECT"},
 	}
 	body, err := yaml.Marshal(map[string]any{"proxies": proxies})
 	if err != nil {
@@ -271,6 +275,10 @@ func Clash(p Params) ([]byte, error) {
 		head = strings.Replace(head, "\nipv6: false\n", "\nipv6: true\n", 1)
 	}
 	b.WriteString(head)
+	// The final section of clash-head is dns.nameserver-policy.
+	for _, domain := range anthropicDomains {
+		fmt.Fprintf(&b, "    \"+.%s\": [\"https://1.1.1.1/dns-query#Anthropic\", \"https://8.8.8.8/dns-query#Anthropic\"]\n", domain)
+	}
 	b.WriteString("\n")
 	if len(proxies) == 0 {
 		b.WriteString("proxies: []\n")
@@ -280,6 +288,8 @@ func Clash(p Params) ([]byte, error) {
 	b.WriteString("\n")
 	b.Write(gbody)
 	b.WriteString("\n")
+	b.WriteString("rules:\n")
+	writeAnthropicRules(&b)
 	b.WriteString(clashRules)
 	return []byte(b.String()), nil
 }
@@ -340,7 +350,8 @@ func SingBox(p Params) ([]byte, error) {
 
 	ruleSet := func(tag, path string) obj {
 		return obj{"type": "remote", "tag": tag, "format": "binary",
-			"url": "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/" + path}
+			"update_interval": "24h",
+			"url":             "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/" + path}
 	}
 	cfg := obj{
 		"log": obj{"level": "warn"},
@@ -350,6 +361,7 @@ func SingBox(p Params) ([]byte, error) {
 				{"type": "https", "tag": "dns-proxy", "server": "1.1.1.1", "detour": "proxy"},
 			},
 			"rules": []obj{
+				anthropicRule("domain_suffix", anthropicDomains, "server", "dns-proxy", len(names) > 0),
 				{"rule_set": "geosite-cn", "server": "dns-cn"},
 				{"rule_set": "geosite-geolocation-!cn", "server": "dns-proxy"},
 			},
@@ -370,6 +382,8 @@ func SingBox(p Params) ([]byte, error) {
 			"rules": []obj{
 				{"action": "sniff"},
 				{"protocol": "dns", "action": "hijack-dns"},
+				anthropicRule("domain_suffix", anthropicDomains, "outbound", "proxy", len(names) > 0),
+				anthropicRule("ip_cidr", anthropicNetworks, "outbound", "proxy", len(names) > 0),
 				{"ip_is_private": true, "outbound": "direct"},
 				{"clash_mode": "Direct", "outbound": "direct"},
 				{"clash_mode": "Global", "outbound": "proxy"},

@@ -1,9 +1,8 @@
-rules:
+  - GEOSITE,anthropic,Anthropic
   - GEOSITE,private,DIRECT
   - GEOIP,private,DIRECT,no-resolve
   - GEOSITE,category-ads-all,REJECT
   - GEOSITE,openai,Proxy
-  - GEOSITE,anthropic,Proxy
   - GEOSITE,google,Proxy
   - GEOSITE,github,Proxy
   - GEOSITE,telegram,Proxy
